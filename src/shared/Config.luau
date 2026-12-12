@@ -19,6 +19,39 @@ local Config = {
 	-- Atributo del Player con la carga del despertar (0-100). Lo escribirá el sistema de combate;
 	-- la barra de habilidades solo lo muestra.
 	AWAKEN_ATTRIBUTE = "AwakenMeter",
+
+	-- Movimiento (studs por segundo). Hacia atrás o a los costados se camina; al avanzar,
+	-- o en cualquier dirección con "Correr automáticamente", se corre. 16 es el default de Roblox.
+	WALK_SPEED = 16,
+	RUN_SPEED = 26,
+
+	-- Dash: velocidad horizontal durante el impulso, cuánto dura (s) y espera entre dos dashes (s).
+	-- La distancia recorrida es DASH_SPEED * DASH_DURATION.
+	DASH_SPEED = 70,
+	DASH_DURATION = 0.25,
+	DASH_COOLDOWN = 1.5,
+
+	-- Combate ------------------------------------------------------------------
+
+	-- Segundos que una habilidad ocupa al jugador si no define su propio castTime.
+	MOVE_CAST_TIME = 0.4,
+
+	-- Bloqueo: fracción del daño que pasa al bloquear de frente (0.2 = 20 %) y velocidad
+	-- al caminar bloqueando. Un golpe que rompe la guardia aturde GUARD_BREAK_STUN segundos.
+	BLOCK_DAMAGE_MULTIPLIER = 0.2,
+	BLOCK_WALK_SPEED = 8,
+	GUARD_BREAK_STUN = 1.2,
+
+	-- Despertar: carga por punto de daño hecho (la barra llena es 100), duración en
+	-- segundos y multiplicador de daño mientras dura.
+	AWAKEN_GAIN_PER_DAMAGE = 0.5,
+	AWAKEN_DURATION = 20,
+	AWAKEN_DAMAGE_MULTIPLIER = 1.25,
+
+	-- Solo en Studio: muñecos de práctica frente al punto de aparición (0 = ninguno) y
+	-- cajas rojas que muestran por un instante las zonas de golpe.
+	STUDIO_TRAINING_DUMMIES = 3,
+	STUDIO_SHOW_HITBOXES = true,
 }
 
 return table.freeze(Config)

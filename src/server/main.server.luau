@@ -1,7 +1,9 @@
 --[[
-	Punto de entrada del servidor: crea los remotes, carga los perfiles y valida
-	las acciones de la interfaz (cambiar de héroe, guardar ajustes). El cliente
-	nunca decide nada por su cuenta: solo pide, y el servidor confirma.
+	Punto de entrada del servidor: crea los remotes, carga los perfiles, arranca el
+	combate y valida las acciones de la interfaz (cambiar de héroe, guardar ajustes).
+	El cliente nunca decide nada por su cuenta: solo pide, y el servidor confirma.
+	La excepción es el movimiento del propio personaje (correr, dash), que en Roblox
+	lo simula el cliente de cada jugador.
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -27,6 +29,14 @@ for _, name in { "Music", "SFX" } do
 end
 
 PlayerProfiles.start()
+
+-- Combate: armas, habilidades, bloqueo y despertar (ver server/Combat). Se requiere
+-- después de Remotes.setup() porque usa los remotes.
+local Combat = script.Parent:WaitForChild("Combat")
+require(Combat:WaitForChild("Friends")).start()
+require(Combat:WaitForChild("WeaponService")).start()
+require(Combat:WaitForChild("CombatService")).start()
+require(Combat:WaitForChild("TrainingDummies")).start()
 
 -- Selección de héroe ---------------------------------------------------------
 

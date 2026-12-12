@@ -4,10 +4,14 @@
 
 	Al pulsar la tecla (o tocar la casilla en móvil) la casilla destella y se
 	dispara `activated` con el número de habilidad (1-4) o "awaken". El sistema
-	de combate puede conectarse a esa señal; la barra no ejecuta habilidades.
+	de combate se conecta a esa señal; la barra no ejecuta habilidades.
+
+	Si recibe `combat` (con cooldown(casilla) -> restante, total), oscurece cada
+	casilla en cooldown de abajo hacia arriba y muestra los segundos que faltan.
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -25,12 +29,16 @@ local SLOT_WIDTH = 78
 local AWAKEN_WIDTH = 104
 local SLOT_HEIGHT = 64
 local SLOT_GAP = 6
+local SLOT_PADDING_Y = 5
+local SLOT_PADDING_X = 4
 local BAR_WIDTH = SLOT_WIDTH * 4 + AWAKEN_WIDTH + SLOT_GAP * 4
 
 type Slot = {
 	button: TextButton,
 	keyLabel: TextLabel,
 	nameLabel: TextLabel,
+	cooldown: Frame,
+	cooldownLabel: TextLabel,
 }
 
 local Hotbar = {}
@@ -48,7 +56,7 @@ local function makeSlot(parent: Instance, order: number, width: number): Slot
 		Parent = parent,
 	}, {
 		Corner = Components.corner(6),
-		Padding = Components.padding(5, 4),
+		Padding = Components.padding(SLOT_PADDING_Y, SLOT_PADDING_X),
 	})
 	local keyLabel = Components.label({
 		Name = "Key",
@@ -69,11 +77,41 @@ local function makeSlot(parent: Instance, order: number, width: number): Slot
 		Size = UDim2.new(1, 0, 1, -19),
 		Parent = button,
 	})
-	return { button = button, keyLabel = keyLabel, nameLabel = nameLabel }
+	-- Sombra del cooldown: crece desde abajo. Se corre el padding de la casilla para
+	-- cubrirla entera; la altura se fija en cada cuadro.
+	local cooldown = create("Frame", {
+		Name = "Cooldown",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.new(0, -SLOT_PADDING_X, 1, SLOT_PADDING_Y),
+		Size = UDim2.new(1, SLOT_PADDING_X * 2, 0, 0),
+		BackgroundColor3 = Color3.new(0, 0, 0),
+		BackgroundTransparency = 0.35,
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 2,
+		Parent = button,
+	}, { Corner = Components.corner(6) })
+	local cooldownLabel = Components.label({
+		Name = "CooldownTime",
+		FontFace = Theme.Fonts.Bold,
+		TextSize = 20,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextStrokeTransparency = 0.5,
+		Visible = false,
+		ZIndex = 3,
+		Parent = button,
+	})
+	return {
+		button = button,
+		keyLabel = keyLabel,
+		nameLabel = nameLabel,
+		cooldown = cooldown,
+		cooldownLabel = cooldownLabel,
+	}
 end
 
-function Hotbar.new(deps: { parent: Instance, heroes: any, settings: any })
-	local heroes, settings = deps.heroes, deps.settings
+function Hotbar.new(deps: { parent: Instance, heroes: any, settings: any, combat: any? })
+	local heroes, settings, combat = deps.heroes, deps.settings, deps.combat
 	local player = Players.LocalPlayer
 	local activated = State.Signal.new()
 
@@ -236,6 +274,28 @@ function Hotbar.new(deps: { parent: Instance, heroes: any, settings: any })
 			activate("awaken", awaken.button)
 		end
 	end)
+
+	-- Cooldowns ----------------------------------------------------------------------
+
+	if combat then
+		RunService.RenderStepped:Connect(function()
+			if not root.Visible then
+				return
+			end
+			for i, slot in slots do
+				local remaining, total = combat.cooldown(i)
+				local active = remaining > 0 and total > 0
+				slot.cooldown.Visible = active
+				slot.cooldownLabel.Visible = active
+				if active then
+					slot.cooldown.Size = UDim2.new(1, SLOT_PADDING_X * 2, 0, SLOT_HEIGHT * remaining / total)
+					slot.cooldownLabel.Text = if remaining >= 1
+						then tostring(math.ceil(remaining))
+						else string.format("%.1f", remaining)
+				end
+			end
+		end)
+	end
 
 	return {
 		root = root,

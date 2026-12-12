@@ -7,6 +7,16 @@ export type Entry = {
 
 local entries: { Entry } = {
 	{
+		version = "0.2.0",
+		date = "12/12/2026",
+		notes = {
+			"Correr al avanzar y dash (Q).",
+			"Habilidades de cada héroe con cooldown, bloqueo (F) y despertar (G).",
+			"Armas provisorias para el Ronin, Sombra y el Coloso.",
+			"Números de daño al golpear.",
+		},
+	},
+	{
 		version = "0.1.0",
 		date = "12/12/2026",
 		notes = {

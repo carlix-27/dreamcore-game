@@ -40,7 +40,7 @@ local SLIDE_DISTANCE = 10
 
 local App = {}
 
-function App.mount(heroes: any, settings: any)
+function App.mount(heroes: any, settings: any, combat: any?)
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
 	-- Menús y barra de habilidades: debajo de la barra de Roblox, respetando notch y bordes.
@@ -134,7 +134,7 @@ function App.mount(heroes: any, settings: any)
 		end
 	end)
 
-	local hotbar = Hotbar.new({ parent = mainGui, heroes = heroes, settings = settings })
+	local hotbar = Hotbar.new({ parent = mainGui, heroes = heroes, settings = settings, combat = combat })
 
 	return {
 		activeMenu = activeMenu,

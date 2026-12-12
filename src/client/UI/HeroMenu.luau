@@ -93,7 +93,7 @@ local function statRow(label: string, value: number, color: Color3, order: numbe
 	})
 end
 
-local function moveRow(keyText: string, move: Heroes.Move, order: number, accent: Color3?): Frame
+local function moveRow(keyText: string, move: Heroes.MoveInfo, order: number, accent: Color3?): Frame
 	return create("Frame", {
 		Size = UDim2.fromScale(1, 0),
 		AutomaticSize = Enum.AutomaticSize.Y,

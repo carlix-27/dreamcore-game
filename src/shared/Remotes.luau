@@ -11,6 +11,9 @@ local DEFINITIONS = {
 	SelectHero = "RemoteFunction", -- (heroId) -> (ok: boolean, mensajeDeError: string?)
 	GetSettings = "RemoteFunction", -- () -> ajustes guardados del jugador
 	SaveSettings = "RemoteEvent", -- (ajustes) el servidor los valida y guarda
+	UseMove = "RemoteEvent", -- (casilla: 1-4 | "awaken") el servidor valida y ejecuta la habilidad
+	SetBlocking = "RemoteEvent", -- (activo: boolean) empezar o dejar de bloquear
+	HitConfirmed = "RemoteEvent", -- servidor -> atacante: (objetivo: Model, daño: number, bloqueado: boolean)
 }
 
 local Remotes = {}
