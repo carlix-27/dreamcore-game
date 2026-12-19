@@ -5,6 +5,8 @@
 	  StunEnd   (number)  hora del servidor en la que termina el aturdimiento.
 	  AwakenEnd (number)  hora del servidor en la que termina el despertar.
 	  Blocking  (boolean) está bloqueando.
+	  LastHitBy (number)  UserId del último jugador que lo golpeó (para acreditar el K.O.).
+	  LastHitAt (number)  hora del servidor de ese golpe.
 
 	Las horas son de workspace:GetServerTimeNow(), que da lo mismo en el servidor y en
 	los clientes. Así no hace falta ningún temporizador para "apagar" un estado.
@@ -15,6 +17,8 @@ local Status = {
 	STUN_END = "StunEnd",
 	AWAKEN_END = "AwakenEnd",
 	BLOCKING = "Blocking",
+	LAST_HIT_BY = "LastHitBy",
+	LAST_HIT_AT = "LastHitAt",
 }
 
 local function isBefore(model: Instance, attribute: string): boolean

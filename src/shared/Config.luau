@@ -20,6 +20,9 @@ local Config = {
 	-- la barra de habilidades solo lo muestra.
 	AWAKEN_ATTRIBUTE = "AwakenMeter",
 
+	-- Atributo del Player con su racha de K.O. actual. Lo escribe server/Combat/KnockOuts.
+	STREAK_ATTRIBUTE = "Streak",
+
 	-- Movimiento (studs por segundo). Hacia atrás o a los costados se camina; al avanzar,
 	-- o en cualquier dirección con "Correr automáticamente", se corre. 16 es el default de Roblox.
 	WALK_SPEED = 16,
@@ -47,6 +50,20 @@ local Config = {
 	AWAKEN_GAIN_PER_DAMAGE = 0.5,
 	AWAKEN_DURATION = 20,
 	AWAKEN_DAMAGE_MULTIPLIER = 1.25,
+
+	-- Combo: golpes no bloqueados que llegan con menos de COMBO_WINDOW segundos entre sí.
+	-- Lo usan el contador de la interfaz y los desafíos del servidor.
+	COMBO_WINDOW = 2,
+
+	-- K.O. y rachas ----------------------------------------------------------------
+
+	-- Un K.O. se acredita a quien golpeó por última vez si fue hace menos de esto (s):
+	-- así cuenta también empujar a alguien al vacío.
+	KO_CREDIT_WINDOW = 10,
+	-- K.O. seguidos con menos de esto entre sí (s) cuentan como doble, triple...
+	MULTIKILL_WINDOW = 4,
+	-- Racha desde la que se muestra la corona sobre el jugador y se anuncia cortarla.
+	STREAK_BOUNTY = 3,
 
 	-- Solo en Studio: muñecos de práctica frente al punto de aparición (0 = ninguno) y
 	-- cajas rojas que muestran por un instante las zonas de golpe.

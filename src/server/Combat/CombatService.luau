@@ -24,6 +24,7 @@ local Heroes = require(Shared:WaitForChild("Heroes"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Status = require(Shared:WaitForChild("Status"))
 
+local Events = require(script.Parent.Events)
 local Kit = require(script.Parent.Kit)
 
 -- Un pedido puede llegar antes de lo esperado si el anterior tardó más en viajar.
@@ -113,6 +114,7 @@ local function useAwaken(player: Player, state: PlayerState, hero: Heroes.Hero)
 	Debris:AddItem(highlight, Config.AWAKEN_DURATION)
 
 	run(ctx, "awaken")
+	Events.awaken:Fire(player)
 end
 
 local function useMove(player: Player, slot: any)

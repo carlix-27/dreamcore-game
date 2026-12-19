@@ -30,13 +30,17 @@ end
 
 PlayerProfiles.start()
 
--- Combate: armas, habilidades, bloqueo y despertar (ver server/Combat). Se requiere
--- después de Remotes.setup() porque usa los remotes.
+-- Combate: armas, habilidades, bloqueo, despertar, K.O. y rachas (ver server/Combat).
+-- Se requiere después de Remotes.setup() porque usa los remotes.
 local Combat = script.Parent:WaitForChild("Combat")
 require(Combat:WaitForChild("Friends")).start()
 require(Combat:WaitForChild("WeaponService")).start()
 require(Combat:WaitForChild("CombatService")).start()
+require(Combat:WaitForChild("KnockOuts")).start()
 require(Combat:WaitForChild("TrainingDummies")).start()
+
+-- Maestría por héroe, desafíos diarios y mejores marcas (escucha los eventos del combate).
+require(script.Parent:WaitForChild("Progress")).start()
 
 -- Selección de héroe ---------------------------------------------------------
 

@@ -4,7 +4,10 @@
 	  - Habilidades 1-4 y despertar: escucha la señal `activated` de la barra (teclas o
 	    toques), reproduce la animación al instante y le pide al servidor que la ejecute.
 	  - Bloquear: mientras se mantiene la tecla de Ajustes > Controles (F por defecto).
-	  - Números de daño sobre los golpes que confirma el servidor, si están activados.
+	  - Golpes confirmados: los reemite en `hitConfirmed` para la interfaz (números de
+	    daño, combo, vida del rival...) y congela un instante la animación ("hit-stop").
+	  - Emote de victoria tras un K.O. propio (celebrate), salvo con "Omitir
+	    automáticamente el emote".
 
 	El cliente solo anticipa (animación y cooldown en la barra); el servidor valida y
 	decide el daño (server/Combat/CombatService). Las reglas son las mismas en los dos
@@ -12,11 +15,14 @@
 
 	  start(activated):  conecta la barra (App.mount(...).hotbar.activated) y arranca.
 	  cooldown(casilla): segundos restantes y totales del cooldown de una casilla 1-4.
+	  canUse(casilla):   "ok", "cooldown" (en cooldown o despertar sin cargar) o "busy"
+	                     (ocupado, aturdido, bloqueando...). No hace nada, solo responde.
+	  hitConfirmed:      Signal (objetivo: Model, daño: number, info: HitInfo).
+	  celebrate():       reproduce el emote de victoria si corresponde.
 ]]
-local Debris = game:GetService("Debris")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
@@ -30,12 +36,23 @@ local Status = require(Shared:WaitForChild("Status"))
 
 local HeroController = require(script.Parent.HeroController)
 local SettingsController = require(script.Parent.SettingsController)
-local Theme = require(script.Parent.Parent.UI.Theme)
 
 local MOVE_FADE = 0.05
 local BLOCK_FADE = 0.1
-local NUMBER_LIFETIME = 0.8
-local NUMBER_RISE = 2.5
+local HITSTOP = 0.06 -- segundos que se congela la animación al conectar un golpe
+local HITSTOP_KNOCKOUT = 0.14
+local VICTORY_DELAY = 0.4
+local VICTORY_FADE = 0.15
+local MIN_MOVE = 0.1
+
+export type HitInfo = {
+	blocked: boolean,
+	guardBreak: boolean,
+	awakened: boolean,
+	knockout: boolean,
+}
+
+export type Availability = "ok" | "cooldown" | "busy"
 
 type Cooldown = { endsAt: number, total: number }
 
@@ -50,8 +67,12 @@ local blockHeld = false
 
 local animator: Animator? = nil
 local moveTracks: { [string]: AnimationTrack } = {}
+local victoryTrack: AnimationTrack? = nil
+local hitstopToken = 0
 
-local CombatController = {}
+local CombatController = {
+	hitConfirmed = State.Signal.new(),
+}
 
 -- Animaciones ---------------------------------------------------------------------
 
@@ -91,6 +112,13 @@ local function loadHeroTracks()
 	end
 end
 
+local function stopVictory()
+	local track = victoryTrack
+	if track and track.IsPlaying then
+		track:Stop(VICTORY_FADE)
+	end
+end
+
 -- Habilidades ---------------------------------------------------------------------
 
 local function canAct(character: Model): boolean
@@ -103,36 +131,47 @@ local function canAct(character: Model): boolean
 		and not Status.isBlocking(character)
 end
 
-local function use(slot: number | string)
+function CombatController.canUse(slot: number | string): Availability
 	local hero = Heroes.get(HeroController.heroId:get())
 	local character = player.Character
-	if not (hero and character) or not canAct(character) then
-		return
+	if not (hero and character) then
+		return "busy"
 	end
-
-	local now = os.clock()
-	local trackName = "awaken"
-	local castTime = Config.MOVE_CAST_TIME
 	if slot == "awaken" then
 		local meter = player:GetAttribute(Config.AWAKEN_ATTRIBUTE)
 		if typeof(meter) ~= "number" or meter < 100 or Status.isAwakened(character) then
-			return
+			return "cooldown"
 		end
 	else
 		local move = hero.moves[slot :: number]
 		if not move then
-			return
+			return "busy"
 		end
-		local key = hero.id .. "." .. move.id
-		local cooldown = cooldowns[key]
-		if cooldown and now < cooldown.endsAt then
-			return
+		local cooldown = cooldowns[hero.id .. "." .. move.id]
+		if cooldown and os.clock() < cooldown.endsAt then
+			return "cooldown"
 		end
-		cooldowns[key] = { endsAt = now + move.cooldown, total = move.cooldown }
+	end
+	return if canAct(character) then "ok" else "busy"
+end
+
+local function use(slot: number | string)
+	if CombatController.canUse(slot) ~= "ok" then
+		return
+	end
+	local hero = Heroes.get(HeroController.heroId:get()) :: Heroes.Hero
+
+	local now = os.clock()
+	local trackName = "awaken"
+	local castTime = Config.MOVE_CAST_TIME
+	if slot ~= "awaken" then
+		local move = hero.moves[slot :: number]
+		cooldowns[hero.id .. "." .. move.id] = { endsAt = now + move.cooldown, total = move.cooldown }
 		trackName = move.id
 		castTime = move.castTime or Config.MOVE_CAST_TIME
 	end
 
+	stopVictory()
 	busyUntil = now + castTime
 	local track = moveTracks[trackName]
 	if track then
@@ -169,6 +208,7 @@ local function setBlock(active: boolean)
 		if Status.isStunned(character) or os.clock() < busyUntil then
 			return
 		end
+		stopVictory()
 	end
 	blockHeld = active
 	setBlockingRemote:FireServer(active)
@@ -178,44 +218,67 @@ local function isBlockKey(input: InputObject): boolean
 	return input.KeyCode.Name == SettingsController.get("keyBlock")
 end
 
--- Números de daño ------------------------------------------------------------------
+-- Golpes confirmados ---------------------------------------------------------------
 
-local function showDamage(target: any, damage: any, blocked: any)
-	if not SettingsController.get("damageNumbers") then
+-- Congela un instante las habilidades que se están reproduciendo: el golpe "pesa".
+local function hitstop(seconds: number)
+	hitstopToken += 1
+	local token = hitstopToken
+	local frozen = {}
+	for _, track in moveTracks do
+		if track.IsPlaying then
+			track:AdjustSpeed(0)
+			table.insert(frozen, track)
+		end
+	end
+	if #frozen == 0 then
 		return
 	end
-	if typeof(target) ~= "Instance" or typeof(damage) ~= "number" then
+	task.delay(seconds, function()
+		if token ~= hitstopToken then
+			return -- otro golpe extendió la pausa; ese la libera
+		end
+		for _, track in frozen do
+			track:AdjustSpeed(1)
+		end
+	end)
+end
+
+local function onHitConfirmed(target: any, damage: any, rawInfo: any)
+	if typeof(target) ~= "Instance" or not target:IsA("Model") or typeof(damage) ~= "number" then
 		return
 	end
-	local adornee = target:FindFirstChild("Head") or target:FindFirstChild("HumanoidRootPart")
-	if not (adornee and adornee:IsA("BasePart")) then
+	local raw = if typeof(rawInfo) == "table" then rawInfo else {}
+	local info: HitInfo = {
+		blocked = raw.blocked == true,
+		guardBreak = raw.guardBreak == true,
+		awakened = raw.awakened == true,
+		knockout = raw.knockout == true,
+	}
+	if not info.blocked then
+		hitstop(if info.knockout then HITSTOP_KNOCKOUT else HITSTOP)
+	end
+	CombatController.hitConfirmed:Fire(target, damage, info)
+end
+
+-- Emote de victoria ----------------------------------------------------------------
+
+function CombatController.celebrate()
+	if SettingsController.get("autoSkipEmote") or not victoryTrack then
 		return
 	end
-
-	local offset = Vector3.new((math.random() - 0.5) * 2, 2, 0)
-	local gui = Instance.new("BillboardGui")
-	gui.Name = "DamageNumber"
-	gui.Adornee = adornee
-	gui.Size = UDim2.fromOffset(100, 40)
-	gui.StudsOffset = offset
-	gui.AlwaysOnTop = true
-	gui.LightInfluence = 0
-
-	local label = Instance.new("TextLabel")
-	label.BackgroundTransparency = 1
-	label.Size = UDim2.fromScale(1, 1)
-	label.FontFace = Theme.Fonts.Bold
-	label.TextSize = if blocked then 20 else 28
-	label.TextColor3 = if blocked then Theme.Colors.TextMuted else Theme.Colors.Accent
-	label.TextStrokeTransparency = 0.4
-	label.Text = tostring(math.floor(damage + 0.5))
-	label.Parent = gui
-	gui.Parent = player:WaitForChild("PlayerGui")
-
-	local info = TweenInfo.new(NUMBER_LIFETIME, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
-	TweenService:Create(gui, info, { StudsOffset = offset + Vector3.new(0, NUMBER_RISE, 0) }):Play()
-	TweenService:Create(label, info, { TextTransparency = 1, TextStrokeTransparency = 1 }):Play()
-	Debris:AddItem(gui, NUMBER_LIFETIME)
+	local character = player.Character
+	task.delay(VICTORY_DELAY, function()
+		local track = victoryTrack
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if not (track and humanoid) or player.Character ~= character then
+			return
+		end
+		if humanoid.MoveDirection.Magnitude > MIN_MOVE or not canAct(character :: Model) then
+			return
+		end
+		track:Play(VICTORY_FADE)
+	end)
 end
 
 -- Personaje ------------------------------------------------------------------------
@@ -248,6 +311,17 @@ local function onCharacterAdded(character: Model)
 		character:GetAttributeChangedSignal(Status.BLOCKING):Connect(syncBlockPose)
 		syncBlockPose()
 	end
+
+	-- El emote se corta al moverse, al recibir daño o al quedar aturdido.
+	victoryTrack = loadTrack(Animations.Victory, Enum.AnimationPriority.Action, false)
+	local lastHealth = humanoid.Health
+	humanoid.HealthChanged:Connect(function(health)
+		if health < lastHealth then
+			stopVictory()
+		end
+		lastHealth = health
+	end)
+	character:GetAttributeChangedSignal(Status.STUN_END):Connect(stopVictory)
 end
 
 function CombatController.start(activated: State.Signal)
@@ -271,7 +345,16 @@ function CombatController.start(activated: State.Signal)
 		setBlock(false)
 	end)
 
-	hitConfirmedRemote.OnClientEvent:Connect(showDamage)
+	hitConfirmedRemote.OnClientEvent:Connect(onHitConfirmed)
+
+	RunService.Heartbeat:Connect(function()
+		local track = victoryTrack
+		local character = player.Character
+		local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+		if track and track.IsPlaying and humanoid and humanoid.MoveDirection.Magnitude > MIN_MOVE then
+			stopVictory()
+		end
+	end)
 
 	-- El servidor termina el bloqueo al cambiar de héroe; acá se cargan sus animaciones.
 	HeroController.heroId.changed:Connect(function()

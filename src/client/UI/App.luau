@@ -1,6 +1,7 @@
 --[[
-	Arma toda la interfaz: crea las ScreenGui, la barra superior, los menús y la
-	barra de habilidades, y se encarga de abrir/cerrar y ubicar los menús.
+	Arma toda la interfaz: crea las ScreenGui, la barra superior, los menús, el HUD de
+	pelea (vida, barra de habilidades, combo, kill feed, carteles) y los efectos de
+	pantalla, y se encarga de abrir/cerrar y ubicar los menús.
 
 	  - Solo hay un menú abierto a la vez (Value `activeMenu`).
 	  - Cada menú se despliega debajo de su botón, sin salirse de la pantalla.
@@ -8,6 +9,14 @@
 
 	Para sumar un menú: crear el módulo (debe devolver { root, width, onOpen?, onClose? }),
 	agregar su botón en TOPBAR_ITEMS y registrarlo en `menus`.
+
+	Distribución del HUD:
+	  abajo al centro    vida propia + barra de habilidades
+	  arriba al centro   vida del rival
+	  tercio superior    carteles (Banner)
+	  izquierda          contador de combo
+	  derecha            kill feed
+	  pantalla completa  viñeta y destellos (ScreenGui aparte, debajo del resto)
 ]]
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
@@ -16,9 +25,17 @@ local UserInputService = game:GetService("UserInputService")
 
 local State = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("State"))
 
+local Banner = require(script.Parent.Banner)
+local ChallengesMenu = require(script.Parent.ChallengesMenu)
+local ComboCounter = require(script.Parent.ComboCounter)
 local Components = require(script.Parent.Components)
+local Feedback = require(script.Parent.Feedback)
+local HealthBars = require(script.Parent.HealthBars)
 local HeroMenu = require(script.Parent.HeroMenu)
 local Hotbar = require(script.Parent.Hotbar)
+local KillFeed = require(script.Parent.KillFeed)
+local Overheads = require(script.Parent.Overheads)
+local ScreenEffects = require(script.Parent.ScreenEffects)
 local SettingsMenu = require(script.Parent.SettingsMenu)
 local Theme = require(script.Parent.Theme)
 local TopBar = require(script.Parent.TopBar)
@@ -31,19 +48,30 @@ export type Menu = {
 	onClose: (() -> ())?,
 }
 
+export type Deps = {
+	heroes: any, -- HeroController
+	settings: any, -- SettingsController
+	combat: any, -- CombatController
+	movement: any, -- MovementController
+	progress: any, -- ProgressController
+}
+
 local TOPBAR_ITEMS: { TopBar.Item } = {
 	{ id = "heroes", label = "Héroes", icon = Theme.Icons.Heroes },
+	{ id = "challenges", label = "Desafíos", icon = Theme.Icons.Challenges },
 	{ id = "settings", icon = Theme.Icons.Settings },
 }
 
 local SLIDE_DISTANCE = 10
+local HUD_BOTTOM = 16 -- distancia del HUD inferior al borde de la pantalla
 
 local App = {}
 
-function App.mount(heroes: any, settings: any, combat: any?)
+function App.mount(deps: Deps)
+	local heroes, settings, combat = deps.heroes, deps.settings, deps.combat
 	local playerGui = Players.LocalPlayer:WaitForChild("PlayerGui")
 
-	-- Menús y barra de habilidades: debajo de la barra de Roblox, respetando notch y bordes.
+	-- Menús y HUD: debajo de la barra de Roblox, respetando notch y bordes.
 	local mainGui = create("ScreenGui", {
 		Name = "MainUI",
 		ResetOnSpawn = false,
@@ -60,6 +88,16 @@ function App.mount(heroes: any, settings: any, combat: any?)
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
 		ScreenInsets = Enum.ScreenInsets.TopbarSafeInsets,
 		DisplayOrder = 10,
+		Parent = playerGui,
+	})
+
+	-- Viñeta y destellos: toda la pantalla (sin márgenes) y por debajo del HUD.
+	local effectsGui = create("ScreenGui", {
+		Name = "EffectsUI",
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		ScreenInsets = Enum.ScreenInsets.None,
+		DisplayOrder = -1,
 		Parent = playerGui,
 	})
 
@@ -84,11 +122,12 @@ function App.mount(heroes: any, settings: any, combat: any?)
 	local buttons = TopBar.new(topGui, TOPBAR_ITEMS, activeMenu)
 
 	local menus: { [string]: Menu } = {
-		heroes = HeroMenu.new({ heroes = heroes, settings = settings, layout = layout }),
+		heroes = HeroMenu.new({ heroes = heroes, settings = settings, layout = layout, progress = deps.progress }),
+		challenges = ChallengesMenu.new({ progress = deps.progress, layout = layout }),
 		settings = SettingsMenu.new({ settings = settings, layout = layout }),
 	}
 	for _, menu in menus do
-		menu.root.ZIndex = 2 -- por encima de la barra de habilidades si se superponen
+		menu.root.ZIndex = 2 -- por encima del HUD si se superponen
 		menu.root.Parent = mainGui
 	end
 
@@ -134,7 +173,50 @@ function App.mount(heroes: any, settings: any, combat: any?)
 		end
 	end)
 
-	local hotbar = Hotbar.new({ parent = mainGui, heroes = heroes, settings = settings, combat = combat })
+	-- HUD ----------------------------------------------------------------------------
+
+	-- Abajo al centro, de arriba hacia abajo: vida propia y barra de habilidades.
+	local bottom = create("Frame", {
+		Name = "BottomHud",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -HUD_BOTTOM),
+		Size = UDim2.new(),
+		AutomaticSize = Enum.AutomaticSize.XY,
+		BackgroundTransparency = 1,
+		Parent = mainGui,
+	}, {
+		Layout = Components.list({
+			HorizontalAlignment = Enum.HorizontalAlignment.Center,
+			VerticalAlignment = Enum.VerticalAlignment.Bottom,
+			Padding = UDim.new(0, 10),
+		}),
+	})
+
+	local health = HealthBars.new({ top = mainGui, width = Hotbar.WIDTH, combat = combat })
+	health.own.LayoutOrder = 1
+	health.own.Parent = bottom
+
+	local hotbar = Hotbar.new({
+		parent = bottom,
+		heroes = heroes,
+		settings = settings,
+		combat = combat,
+		movement = deps.movement,
+	})
+	hotbar.root.LayoutOrder = 2
+
+	Overheads.start()
+	Feedback.start({
+		heroes = heroes,
+		settings = settings,
+		combat = combat,
+		progress = deps.progress,
+		hotbar = hotbar,
+		effects = ScreenEffects.new({ parent = effectsGui, settings = settings }),
+		banner = Banner.new({ parent = mainGui }),
+		combo = ComboCounter.new({ parent = mainGui }),
+		killFeed = KillFeed.new({ parent = mainGui }),
+	})
 
 	return {
 		activeMenu = activeMenu,

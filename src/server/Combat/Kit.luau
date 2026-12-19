@@ -37,6 +37,7 @@ local Heroes = require(Shared:WaitForChild("Heroes"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Status = require(Shared:WaitForChild("Status"))
 
+local Events = require(script.Parent.Events)
 local Friends = require(script.Parent.Friends)
 
 export type Context = {
@@ -208,14 +209,17 @@ function Kit.hit(ctx: Context, target: Model, hit: Hit): boolean
 	end
 
 	local damage = hit.damage
-	if Status.isAwakened(ctx.character) then
+	local awakened = Status.isAwakened(ctx.character)
+	if awakened then
 		damage *= Config.AWAKEN_DAMAGE_MULTIPLIER
 	end
 
 	-- El bloqueo solo cubre golpes que vienen de frente.
 	local blocked = false
+	local guardBroken = false
 	if Status.isBlocking(target) and isFacing(root, ctx.root.Position) then
 		if hit.guardBreak then
+			guardBroken = true
 			Kit.stun(target, Config.GUARD_BREAK_STUN)
 		else
 			blocked = true
@@ -223,6 +227,9 @@ function Kit.hit(ctx: Context, target: Model, hit: Hit): boolean
 		end
 	end
 
+	-- Antes del daño: si este golpe lo derriba, KnockOuts ya sabe a quién acreditarlo.
+	target:SetAttribute(Status.LAST_HIT_BY, ctx.player.UserId)
+	target:SetAttribute(Status.LAST_HIT_AT, Workspace:GetServerTimeNow())
 	humanoid:TakeDamage(damage)
 
 	if not blocked then
@@ -241,8 +248,15 @@ function Kit.hit(ctx: Context, target: Model, hit: Hit): boolean
 
 	chargeAwaken(ctx, damage)
 
+	local info: Events.HitInfo = {
+		blocked = blocked,
+		guardBreak = guardBroken,
+		awakened = awakened,
+		knockout = humanoid.Health <= 0,
+	}
 	local hitConfirmed = Remotes.get("HitConfirmed") :: RemoteEvent
-	hitConfirmed:FireClient(ctx.player, target, damage, blocked)
+	hitConfirmed:FireClient(ctx.player, target, damage, info)
+	Events.hit:Fire(ctx.player, target, damage, info)
 	return true
 end
 

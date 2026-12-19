@@ -8,6 +8,8 @@
 	          dirección en la que te movés, o hacia adelante si estás quieto.
 
 	  running / dashing: Values que otros sistemas (UI, combate) pueden observar.
+	  dash():            hace un dash si se puede (tecla de dash o, en móvil, su casilla).
+	  dashCooldown():    segundos restantes y totales hasta poder volver a hacer dash.
 	  start(): se llama una vez desde main.client.
 
 	Estados de combate (Status, los escribe el servidor):
@@ -159,7 +161,13 @@ local function dashTrackName(root: BasePart, direction: Vector3): string
 	return if relative.X > 0 then "DashRight" else "DashLeft"
 end
 
-local function dash()
+-- Segundos restantes y totales del cooldown del dash (para la barra de habilidades).
+function MovementController.dashCooldown(): (number, number)
+	return math.max(Config.DASH_COOLDOWN - (os.clock() - lastDash), 0), Config.DASH_COOLDOWN
+end
+
+-- Hace un dash si se puede. Lo llama la tecla de dash y, en móvil, tocar su casilla.
+function MovementController.dash()
 	local character = current
 	if not character or not canMove(character) or MovementController.dashing:get() then
 		return
@@ -247,7 +255,7 @@ local function onInputBegan(input: InputObject, gameProcessed: boolean)
 		return
 	end
 	if input.KeyCode.Name == SettingsController.get("keyDash") then
-		dash()
+		MovementController.dash()
 	end
 end
 

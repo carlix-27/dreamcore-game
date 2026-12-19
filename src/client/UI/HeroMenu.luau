@@ -6,11 +6,15 @@
 
 	Tocar una fila solo muestra el detalle; para equipar hay que confirmar con
 	el botón, y el servidor valida el cambio (cooldown, héroe existente...).
+
+	Con `progress` (ProgressController), cada fila muestra el nivel de maestría del
+	héroe y el detalle, su barra de XP.
 ]]
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Heroes = require(Shared:WaitForChild("Heroes"))
+local Progress = require(Shared:WaitForChild("Progress"))
 local State = require(Shared:WaitForChild("State"))
 
 local Components = require(script.Parent.Components)
@@ -139,8 +143,59 @@ local function moveRow(keyText: string, move: Heroes.MoveInfo, order: number, ac
 	})
 end
 
+local function heroXp(progress: any, heroId: string): number
+	local data = progress and progress.data:get()
+	return if data then data.mastery[heroId] or 0 else 0
+end
+
+-- Barra de maestría del detalle. Devuelve una función que la actualiza.
+local function masteryBlock(container: ScrollingFrame, hero: Heroes.Hero, progress: any): () -> ()
+	local group = verticalGroup(2, 4)
+	local title = sectionTitle("", 1)
+	title.Parent = group
+	local fill = create("Frame", {
+		Name = "Fill",
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = hero.color,
+		BorderSizePixel = 0,
+	}, { Corner = create("UICorner", { CornerRadius = UDim.new(1, 0) }) })
+	create("Frame", {
+		Name = "Track",
+		Size = UDim2.new(1, 0, 0, 8),
+		BackgroundColor3 = Theme.Colors.Track,
+		BorderSizePixel = 0,
+		LayoutOrder = 2,
+		Parent = group,
+	}, {
+		Corner = create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+		Fill = fill,
+	})
+	local amount = Components.label({
+		TextSize = Theme.TextSize.Small,
+		TextColor3 = Theme.Colors.TextMuted,
+		Size = UDim2.new(1, 0, 0, 14),
+		LayoutOrder = 3,
+		Parent = group,
+	})
+	group.Parent = container
+
+	return function()
+		local level, into, needed = Progress.levelFor(heroXp(progress, hero.id))
+		if needed == 0 then
+			title.Text = string.format("MAESTRÍA · NIVEL %d (MÁXIMO)", level)
+			fill.Size = UDim2.fromScale(1, 1)
+			amount.Text = ""
+		else
+			title.Text = string.format("MAESTRÍA · NIVEL %d", level)
+			fill.Size = UDim2.fromScale(into / needed, 1)
+			amount.Text = string.format("%d / %d XP para el nivel %d", math.floor(into), needed, level + 1)
+		end
+	end
+end
+
 -- Dibuja el detalle de un héroe dentro del ScrollingFrame (reemplaza lo anterior).
-local function renderDetail(container: ScrollingFrame, hero: Heroes.Hero, settings: any)
+-- Devuelve la función que actualiza su barra de maestría (o nil sin `progress`).
+local function renderDetail(container: ScrollingFrame, hero: Heroes.Hero, settings: any, progress: any): (() -> ())?
 	for _, child in container:GetChildren() do
 		if child:IsA("GuiObject") then
 			child:Destroy()
@@ -173,34 +228,41 @@ local function renderDetail(container: ScrollingFrame, hero: Heroes.Hero, settin
 		}),
 	})
 
+	local updateMastery = nil
+	if progress then
+		updateMastery = masteryBlock(container, hero, progress)
+		updateMastery()
+	end
+
 	Components.paragraph({
 		Name = "Description",
 		Text = hero.description,
 		TextSize = Theme.TextSize.Small + 1,
-		LayoutOrder = 2,
+		LayoutOrder = 3,
 		Parent = container,
 	})
 
-	sectionTitle("ESTADÍSTICAS", 3).Parent = container
-	local stats = verticalGroup(4, 4)
+	sectionTitle("ESTADÍSTICAS", 4).Parent = container
+	local stats = verticalGroup(5, 4)
 	for i, stat in STATS do
 		statRow(stat.label, (hero.stats :: any)[stat.key], hero.color, i).Parent = stats
 	end
 	stats.Parent = container
 
-	sectionTitle("HABILIDADES", 5).Parent = container
-	local moves = verticalGroup(6, 4)
+	sectionTitle("HABILIDADES", 6).Parent = container
+	local moves = verticalGroup(7, 4)
 	for i, move in hero.moves do
 		moveRow(Components.formatKey(settings.get(MOVE_KEYS[i])), move, i).Parent = moves
 	end
 	moves.Parent = container
 
-	sectionTitle("DESPERTAR", 7).Parent = container
-	moveRow(Components.formatKey(settings.get("keyAwaken")), hero.awaken, 8, hero.color).Parent = container
+	sectionTitle("DESPERTAR", 8).Parent = container
+	moveRow(Components.formatKey(settings.get("keyAwaken")), hero.awaken, 9, hero.color).Parent = container
+	return updateMastery
 end
 
-function HeroMenu.new(deps: { heroes: any, settings: any, layout: Components.LayoutContext })
-	local heroes, settings, layout = deps.heroes, deps.settings, deps.layout
+function HeroMenu.new(deps: { heroes: any, settings: any, layout: Components.LayoutContext, progress: any? })
+	local heroes, settings, layout, progress = deps.heroes, deps.settings, deps.layout, deps.progress
 	local preview = State.Value.new(heroes.heroId:get() or Heroes.DEFAULT_ID)
 
 	local root = create("Frame", {
@@ -267,11 +329,24 @@ function HeroMenu.new(deps: { heroes: any, settings: any, layout: Components.Lay
 			TextColor3 = Theme.Colors.Accent,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			AnchorPoint = Vector2.new(1, 0.5),
-			Position = UDim2.new(1, -10, 0.5, 0),
+			Position = UDim2.new(1, -10, 0.5, if progress then 7 else 0),
 			Size = UDim2.fromOffset(64, 14),
 			Visible = false,
 			Parent = row,
 		})
+		local levelTag = if progress
+			then Components.label({
+				Name = "Level",
+				FontFace = Theme.Fonts.Bold,
+				TextSize = 11,
+				TextColor3 = hero.color,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -10, 0.5, -7),
+				Size = UDim2.fromOffset(64, 14),
+				Parent = row,
+			})
+			else nil
 
 		local function refresh()
 			local previewed = preview:get() == hero.id
@@ -279,13 +354,22 @@ function HeroMenu.new(deps: { heroes: any, settings: any, layout: Components.Lay
 			marker.Visible = previewed
 			equippedTag.Visible = heroes.heroId:get() == hero.id
 		end
+		local function refreshLevel()
+			if levelTag then
+				levelTag.Text = "NV " .. Progress.levelFor(heroXp(progress, hero.id))
+			end
+		end
 
 		row.Activated:Connect(function()
 			preview:set(hero.id)
 		end)
 		preview.changed:Connect(refresh)
 		heroes.heroId.changed:Connect(refresh)
+		if progress then
+			progress.data.changed:Connect(refreshLevel)
+		end
 		refresh()
+		refreshLevel()
 	end
 
 	-- Detalle + botón ------------------------------------------------------------
@@ -350,9 +434,17 @@ function HeroMenu.new(deps: { heroes: any, settings: any, layout: Components.Lay
 		end
 	end
 
+	local updateMastery: (() -> ())? = nil
 	local function refreshDetail()
-		renderDetail(detailScroll, Heroes.byId[preview:get()], settings)
+		updateMastery = renderDetail(detailScroll, Heroes.byId[preview:get()], settings, progress)
 		refreshButton()
+	end
+	if progress then
+		progress.data.changed:Connect(function()
+			if updateMastery then
+				updateMastery()
+			end
+		end)
 	end
 
 	selectButton.Activated:Connect(function()

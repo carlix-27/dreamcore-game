@@ -13,7 +13,12 @@ local DEFINITIONS = {
 	SaveSettings = "RemoteEvent", -- (ajustes) el servidor los valida y guarda
 	UseMove = "RemoteEvent", -- (casilla: 1-4 | "awaken") el servidor valida y ejecuta la habilidad
 	SetBlocking = "RemoteEvent", -- (activo: boolean) empezar o dejar de bloquear
-	HitConfirmed = "RemoteEvent", -- servidor -> atacante: (objetivo: Model, daño: number, bloqueado: boolean)
+	-- servidor -> atacante: (objetivo: Model, daño: number, info: { blocked, guardBreak, awakened, knockout })
+	HitConfirmed = "RemoteEvent",
+	-- servidor -> todos: un personaje cayó. Ver server/Combat/KnockOuts para los campos.
+	KnockOut = "RemoteEvent",
+	GetProgress = "RemoteFunction", -- () -> progreso guardado del jugador (maestría, desafíos, marcas)
+	ProgressUpdated = "RemoteEvent", -- servidor -> jugador: (progreso) cada vez que cambia
 }
 
 local Remotes = {}

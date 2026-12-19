@@ -7,6 +7,19 @@ export type Entry = {
 
 local entries: { Entry } = {
 	{
+		version = "0.3.0",
+		date = "19/12/2026",
+		notes = {
+			"Contador de combo, números de daño más grandes según el golpe y sacudida de cámara.",
+			"Las habilidades destellan al volver a estar listas y tiemblan si están en cooldown.",
+			"El despertar avisa cuando está listo, tiene cartel propio y muestra el tiempo que le queda.",
+			"Barra de vida propia y del rival, casilla del dash y aviso de aturdido.",
+			"K.O., kill feed, multikills, rachas con corona y marcador en la lista de jugadores.",
+			"Maestría por héroe, desafíos diarios (botón Desafíos) y emote de victoria.",
+			"Nuevo ajuste: Destellos de pantalla.",
+		},
+	},
+	{
 		version = "0.2.0",
 		date = "12/12/2026",
 		notes = {

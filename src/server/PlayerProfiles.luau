@@ -1,8 +1,9 @@
 --[[
-	Perfil persistente de cada jugador: héroe elegido y ajustes.
+	Perfil persistente de cada jugador: héroe elegido, ajustes y progreso (maestría,
+	desafíos diarios y mejores marcas; ver shared/Progress).
 
-	Se carga al entrar, vive en memoria mientras juega y se guarda al salir (y al
-	cerrar el servidor). Si el DataStore no está disponible (por ejemplo, en Studio
+	Se carga al entrar, vive en memoria mientras juega y se guarda al salir, cada
+	AUTOSAVE_INTERVAL segundos si cambió algo, y al cerrar el servidor. Si el DataStore no está disponible (por ejemplo, en Studio
 	sin "Enable Studio Access to API Services") se usan valores por defecto y no se
 	guarda nada. Si una carga falla, tampoco se guarda ese perfil, para no pisar
 	datos buenos con valores por defecto.
@@ -14,15 +15,18 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Heroes = require(Shared:WaitForChild("Heroes"))
+local Progress = require(Shared:WaitForChild("Progress"))
 local Settings = require(Shared:WaitForChild("Settings"))
 
 export type Profile = {
 	heroId: string,
 	settings: Settings.Values,
+	progress: Progress.Data,
 }
 
 local RETRIES = 3
 local CLOSE_TIMEOUT = 25
+local AUTOSAVE_INTERVAL = 120
 
 local profiles: { [Player]: Profile } = {}
 local dirty: { [Player]: boolean } = {}
@@ -90,6 +94,7 @@ local function load(player: Player)
 	profiles[player] = {
 		heroId = heroId,
 		settings = Settings.sanitize(saved.settings),
+		progress = Progress.sanitize(saved.progress),
 	}
 	canSave[player] = loaded
 	player:SetAttribute(Config.HERO_ATTRIBUTE, heroId)
@@ -107,6 +112,7 @@ local function save(player: Player)
 		dataStore:SetAsync(keyFor(player), {
 			heroId = profile.heroId,
 			settings = profile.settings,
+			progress = profile.progress,
 		}, { player.UserId })
 	end)
 	if not ok then
@@ -128,6 +134,16 @@ function PlayerProfiles.start()
 		profiles[player] = nil
 		dirty[player] = nil
 		canSave[player] = nil
+	end)
+
+	-- Con el progreso hay más que perder si el servidor se cae: se guarda cada tanto.
+	task.spawn(function()
+		while true do
+			task.wait(AUTOSAVE_INTERVAL)
+			for player in dirty do
+				task.spawn(save, player)
+			end
+		end
 	end)
 
 	game:BindToClose(function()
@@ -163,6 +179,15 @@ function PlayerProfiles.setHero(player: Player, heroId: string)
 	local profile = profiles[player]
 	if profile and profile.heroId ~= heroId then
 		profile.heroId = heroId
+		dirty[player] = true
+	end
+end
+
+-- Cambia el progreso en el lugar: `change` recibe los datos y los modifica.
+function PlayerProfiles.updateProgress(player: Player, change: (Progress.Data) -> ())
+	local profile = profiles[player]
+	if profile then
+		change(profile.progress)
 		dirty[player] = true
 	end
 end

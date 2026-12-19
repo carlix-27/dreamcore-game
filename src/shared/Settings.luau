@@ -98,6 +98,8 @@ local sections: { Section } = {
 				suffix = "%",
 			},
 			{ id = "showHotbar", label = "Mostrar barra de habilidades", kind = "toggle", default = true },
+			-- Viñeta roja al recibir daño y destellos de pantalla completa (despertar, K.O.).
+			{ id = "screenFlashes", label = "Destellos de pantalla", kind = "toggle", default = true },
 		},
 	},
 	{

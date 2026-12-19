@@ -23,6 +23,10 @@ local Animations = {
 	-- Pose de guardia mientras se bloquea. Se repite.
 	Block = "",
 
+	-- Emote de victoria tras un K.O. No se repite; se corta al moverse o recibir daño.
+	-- Ajustes > "Omitir automáticamente el emote" lo desactiva.
+	Victory = "",
+
 	-- Habilidades de cada héroe, por id de héroe y de habilidad (los de Heroes).
 	-- "awaken" es la animación al activar el despertar.
 	Moves = {
